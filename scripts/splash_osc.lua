@@ -653,6 +653,57 @@ function get_chapter(possec)
     end
 end
 
+local function wc_event(ass, x, y, color, alpha)
+    ass:new_event()
+    ass:append(string.format("{\\rDefault\\an7\\pos(%.2f,%.2f)\\bord0\\shad0\\blur0\\1c&H%s&\\1a&H%02X&}",
+        x, y, color, alpha))
+    ass:draw_start()
+end
+
+-- hover background + thin vector icon of a caption button
+function draw_wc_button(ass, element, n)
+    local hb = element.hitbox
+    local hovered = mouse_hit(element)
+    local pressed = hovered and state.active_element == n
+    local col
+    if hovered then
+        col = element.wc == "close" and "272B86" or "78472B"
+    end
+    if col then
+        wc_event(ass, hb.x1, hb.y1, col, user_opts.buttonalpha)
+        ass:rect_cw(0, 0, hb.x2 - hb.x1, hb.y2 - hb.y1)
+        ass:draw_stop()
+    end
+    local color = "F1F1F1"
+    if hovered and element.wc == "close" then color = "FFFFFF" end
+    local x = math.floor((hb.x1 + hb.x2) / 2 - 5 + 0.5)
+    local y = math.floor((hb.y1 + hb.y2) / 2 - 5 + 0.5)
+    if element.wc == "minimize" then
+        wc_event(ass, x, y + 5, color, user_opts.buttonalpha)
+        ass:rect_cw(0, 0, 10, 1)
+    elseif element.wc == "maximize" then
+        if state.maximized or state.fullscreen then
+            -- restore: back window (an L shape) + front frame
+            wc_event(ass, x + 2, y, color, user_opts.buttonalpha)
+            ass:move_to(0, 0) ass:line_to(8, 0) ass:line_to(8, 8)
+            ass:line_to(7, 8) ass:line_to(7, 1) ass:line_to(0, 1)
+            ass:draw_stop()
+            wc_event(ass, x, y + 2, color, user_opts.buttonalpha)
+            ass:rect_cw(0, 0, 8, 8)
+            ass:rect_ccw(1, 1, 7, 7)
+        else
+            wc_event(ass, x, y, color, user_opts.buttonalpha)
+            ass:rect_cw(0, 0, 10, 10)
+            ass:rect_ccw(1, 1, 9, 9)
+        end
+    else -- close
+        wc_event(ass, x, y, color, user_opts.buttonalpha)
+        ass:move_to(0, 0.9) ass:line_to(0.9, 0) ass:line_to(10, 9.1) ass:line_to(9.1, 10)
+        ass:move_to(9.1, 0) ass:line_to(10, 0.9) ass:line_to(0.9, 10) ass:line_to(0, 9.1)
+    end
+    ass:draw_stop()
+end
+
 function render_elements(master_ass)
 
     -- when the slider is dragged or hovered and we have a target chapter name
@@ -938,6 +989,9 @@ function render_elements(master_ass)
                     end
                 end
             end
+
+        elseif element.wc then
+            draw_wc_button(elem_ass, element, n)
 
         elseif (element.type == "button") then
 			local button_lo = element.layout.button
@@ -1255,8 +1309,8 @@ function window_controls(topbar)
     }
 
     local alignment = window_controls_alignment()
-    local controlbox_w = window_control_box_width
-    local titlebox_w = wc_geo.w - controlbox_w
+    local controlbox_w = 138
+    local titlebox_w = wc_geo.w - window_control_box_width
 
     -- Default alignment is "right"
     local controlbox_left = wc_geo.w - controlbox_w
@@ -1265,13 +1319,12 @@ function window_controls(topbar)
 
     if alignment == "left" then
         controlbox_left = wc_geo.x
-        titlebox_left = wc_geo.x + controlbox_w
+        titlebox_left = wc_geo.x + window_control_box_width
         titlebox_right = wc_geo.w
     end
 
     add_area("window-controls",
-             get_hitbox_coords(controlbox_left, wc_geo.y, wc_geo.an,
-                               controlbox_w, wc_geo.h))
+             controlbox_left, 0, controlbox_left + controlbox_w, 32)
 
     local lo
 
@@ -1283,59 +1336,51 @@ function window_controls(topbar)
     lo.style = osc_styles.wcBar
     lo.alpha[1] = user_opts.boxalpha
 
-    local button_y = wc_geo.y - (wc_geo.h - 14)
     local first_geo =
-        {x = controlbox_left + 5, y = button_y, an = 4, w = 25, h = 25}
+        {x = controlbox_left + 23, y = 16, an = 5, w = 46, h = 32}
     local second_geo =
-        {x = controlbox_left + 30, y = button_y, an = 4, w = 25, h = 25}
+        {x = controlbox_left + 69, y = 16, an = 5, w = 46, h = 32}
     local third_geo =
-        {x = controlbox_left + 55, y = button_y, an = 4, w = 25, h = 25}
+        {x = controlbox_left + 115, y = 16, an = 5, w = 46, h = 32}
 
-    -- Window control buttons use symbols in the custom mpv osd font
-    -- because the official unicode codepoints are sufficiently
-    -- exotic that a system might lack an installed font with them,
-    -- and libass will complain that they are not present in the
-    -- default font, even if another font with them is available.
+    -- Caption buttons are drawn by hand in render_elements (see element.wc):
+    -- a full cell background on hover plus a thin vector icon.
 
-    -- Close: ??
+    -- Close
     ne = new_element("close", "button")
-    ne.content = "\238\132\149"
+    ne.content = ""
+    ne.wc = "close"
     ne.eventresponder["mbtn_left_up"] =
         function () mp.commandv("quit") end
     lo = add_layout("close")
     lo.geometry = alignment == "left" and first_geo or third_geo
-    lo.style = osc_styles.wcButtons
+    lo.style = ""
 	lo.layer = 11
+    lo.alpha[1] = user_opts.buttonalpha
 
-    -- Minimize: ??
+    -- Minimize
     ne = new_element("minimize", "button")
-    ne.content = "\238\132\146"
+    ne.content = ""
+    ne.wc = "minimize"
     ne.eventresponder["mbtn_left_up"] =
         function () mp.commandv("cycle", "window-minimized") end
     lo = add_layout("minimize")
     lo.geometry = alignment == "left" and second_geo or first_geo
-    lo.style = osc_styles.wcButtons
+    lo.style = ""
 	lo.layer = 11
+    lo.alpha[1] = user_opts.buttonalpha
 
-    -- Maximize: ?? /??
+    -- Maximize / Restore
     ne = new_element("maximize", "button")
-    if state.maximized or state.fullscreen then
-        ne.content = "\238\132\148"
-    else
-        ne.content = "\238\132\147"
-    end
+    ne.content = ""
+    ne.wc = "maximize"
     ne.eventresponder["mbtn_left_up"] =
-        function ()
-            if state.fullscreen then
-                mp.commandv("cycle", "fullscreen")
-            else
-                mp.commandv("cycle", "window-maximized")
-            end
-        end
+        function () mp.commandv("cycle", "fullscreen") end
     lo = add_layout("maximize")
     lo.geometry = alignment == "left" and third_geo or second_geo
-    lo.style = osc_styles.wcButtons
+    lo.style = ""
 	lo.layer = 11
+    lo.alpha[1] = user_opts.buttonalpha
 
     -- deadzone below window controls
     local sh_area_y0, sh_area_y1
@@ -1564,6 +1609,15 @@ layouts["default"] = function ()
     lo.style = "{\\blur0\\bord0\\fscx122\\1c&H" .. splash.brightButtonColor .. "\\3c&HFFFFFF\\fs30\\fnMaterial Icons Round}"
 	lo.layer = 13
 	lo.alpha[1] = user_opts.buttonalpha
+
+    
+    lo = add_layout("playborder")
+    lo.geometry = {x = refX + osc_geo.w / 2 + 1, y = refY + 60, an = 5, w = 46, h = 46}
+    lo.style = "{\\blur0\\bord1.5\\1c&H000000&\\3c&H" .. splash.brightButtonColor .. "}"
+    lo.layer = 12
+    lo.alpha[1] = 255
+    lo.alpha[3] = 220
+    lo.box.radius = 23
 	
     lo = add_layout("effects")
     lo.geometry = {x = refX + osc_geo.w / 2 - 150, y = refY + 60, an = 5, w = 26, h = 30}
@@ -1859,6 +1913,9 @@ function osc_init()
     end
     ne.eventresponder["mbtn_left_up"] =
 		function () mp.commandv("osd-auto", "cycle", "pause") end
+
+    -- playbutton border
+    new_element("playborder", "box")
 	
 	-- stop
     ne = new_element("stop", "button")
